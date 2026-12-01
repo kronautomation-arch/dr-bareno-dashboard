@@ -371,11 +371,15 @@
   // clave, la borra de la barra de direcciones y abre la pestaña. Así el
   // equipo entra sin escribir nada y los datos no quedan abiertos a Google.
   try {
+    // También #fin=<clave> (Finanzas, la guarda donde la busca finanzas.js);
+    // se pueden juntar: #llamar=…&fin=…
     const m = location.hash.match(/llamar=([^&]+)/);
-    if (m) {
-      setClave(decodeURIComponent(m[1]));
+    const f = location.hash.match(/fin=([^&]+)/);
+    if (m) setClave(decodeURIComponent(m[1]));
+    if (f) { try { localStorage.setItem('fin_clave', decodeURIComponent(f[1])); } catch {} }
+    if (m || f) {
       history.replaceState(null, '', location.pathname + location.search);
-      window.addEventListener('load', () => window.switchTab && window.switchTab('llamadas'));
+      if (m && !f) window.addEventListener('load', () => window.switchTab && window.switchTab('llamadas'));
     }
   } catch {}
 
