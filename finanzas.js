@@ -11,7 +11,9 @@
 
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const getClave = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+  // 2026-12-01: el dueño pidió quitar la clave; va fija (queda pública).
+  const FIJA = 'Bareno-8358';
+  const getClave = () => { try { return localStorage.getItem(KEY) || FIJA; } catch { return FIJA; } };
   const setClave = v => { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} };
   const pesos = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('es-CO');
   const millones = n => (n < 0 ? '−' : '') + '$' + (Math.abs(n) / 1e6).toLocaleString('es-CO', { maximumFractionDigits: 1 }) + ' M';
@@ -115,6 +117,7 @@
       render();
     } catch {
       setClave('');
+      if (clave !== FIJA) return entrar(FIJA);
       pantallaClave('La clave no es correcta.');
     }
   }
