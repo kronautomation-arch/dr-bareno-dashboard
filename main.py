@@ -16,7 +16,7 @@ from tools.agenda.citas_bot import get_bot_calendar_daily
 from tools.sheets.read_data import read_clinica, read_procedimientos, read_facetech, get_last_30_days
 from tools.metrics.calculator import calc_clinica_day, calc_facetech_day, build_chart_data, calc_canales
 from tools.finanzas.read_finanzas import read_finanzas
-from tools.finanzas.calc import calc_finanzas
+from tools.finanzas.calc import calc_finanzas, costos_cx_diarios
 from tools.finanzas.cifrado import cifrar
 
 logger = get_logger("main")
@@ -142,24 +142,44 @@ def build_data() -> dict:
         logger.warning(f"No se pudo obtener alcance histórico: {e}")
         ins_c_todo = ins_f_todo = _empty_ins
 
+    # --- Costos de cirugía por día (sala + tarifas por paciente + comisiones) ---
+    # La Utilidad Bruta de Clínica = ingresos − costos de cirugía − Meta
+    # (pedido del Dr. 2026-12-02; antes solo restaba Meta). Sin gastos fijos:
+    # la utilidad completa está en Finanzas.
+    try:
+        fin_data = read_finanzas()
+        costos_cx = {k: v for k, v in costos_cx_diarios(fin_data).items() if k <= today}
+    except Exception as e:
+        logger.warning(f"No se pudieron calcular los costos de cirugía: {e}")
+        fin_data, costos_cx = None, {}
+
+    def _costos(kpis: dict, a: str, b: str) -> dict:
+        c = sum(v for k, v in costos_cx.items() if a <= k <= b)
+        kpis["costos_cirugia"] = c
+        kpis["utilidad_bruta"] = kpis["ingresos_totales"] - c - kpis["gasto_meta"]
+        return kpis
+
     # --- KPIs hoy, mes y todo ---
-    clinica_kpis_hoy = calc_clinica_day(clinica_hoy, procs_hoy, gasto_clinica_hoy, precio_cita)
-    clinica_kpis_mes = calc_clinica_day(clinica_mes, procs_mes, gasto_clinica_mes, precio_cita)
+    clinica_kpis_hoy = _costos(calc_clinica_day(clinica_hoy, procs_hoy, gasto_clinica_hoy, precio_cita),
+                               today, today)
+    clinica_kpis_mes = _costos(calc_clinica_day(clinica_mes, procs_mes, gasto_clinica_mes, precio_cita),
+                               f"{prefix}-01", today)
     facetech_kpis_hoy = calc_facetech_day(facetech_hoy, gasto_facetech_hoy)
     facetech_kpis_mes = calc_facetech_day(facetech_mes, gasto_facetech_mes)
 
     gasto_clinica_todo = sum(v["spend"] for v in daily_meta_clinica.values())
     gasto_facetech_todo = sum(v["spend"] for v in daily_meta_facetech.values())
-    clinica_kpis_todo = calc_clinica_day(clinica_todo, procs_todo, gasto_clinica_todo, precio_cita)
+    clinica_kpis_todo = _costos(calc_clinica_day(clinica_todo, procs_todo, gasto_clinica_todo, precio_cita),
+                                "0000-00-00", today)
     facetech_kpis_todo = calc_facetech_day(facetech_todo, gasto_facetech_todo)
 
     # --- Chart 7 días ---
     chart_dates = [(date.today() - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
     chart_data = build_chart_data(
-        clinica_mes, meta_clinica_7d,
-        facetech_mes, meta_facetech_7d,
+        _between(clinica_todo, chart_start, today), meta_clinica_7d,
+        _between(facetech_todo, chart_start, today), meta_facetech_7d,
         chart_dates, precio_cita,
-        daily_procs=procs_mes,
+        daily_procs=_between(procs_todo, chart_start, today),
     )
 
     # --- KPIs ayer ---
@@ -169,16 +189,20 @@ def build_data() -> dict:
     facetech_ayer = read_facetech(yesterday)
     gasto_clinica_ayer = meta_clinica_7d.get(yesterday, 0.0) if isinstance(meta_clinica_7d, dict) else 0.0
     gasto_facetech_ayer = meta_facetech_7d.get(yesterday, 0.0) if isinstance(meta_facetech_7d, dict) else 0.0
-    clinica_kpis_ayer = calc_clinica_day(clinica_ayer, procs_ayer, gasto_clinica_ayer, precio_cita)
+    clinica_kpis_ayer = _costos(calc_clinica_day(clinica_ayer, procs_ayer, gasto_clinica_ayer, precio_cita),
+                                yesterday, yesterday)
     facetech_kpis_ayer = calc_facetech_day(facetech_ayer, gasto_facetech_ayer)
 
     # --- KPIs semana (últimos 7 días) ---
-    clinica_semana = [r for r in clinica_mes if r["fecha"] >= chart_start]
-    procs_semana = [r for r in procs_mes if r["fecha"] >= chart_start]
-    facetech_semana = [r for r in facetech_mes if r["fecha"] >= chart_start]
+    # Desde el histórico, no desde el mes: los 7 días cruzan el cambio de mes
+    # (el 2-dic la semana salía en $0 porque perdía las cx del 26–30 de nov).
+    clinica_semana = _between(clinica_todo, chart_start, today)
+    procs_semana = _between(procs_todo, chart_start, today)
+    facetech_semana = _between(facetech_todo, chart_start, today)
     gasto_clinica_semana = sum(meta_clinica_7d.values()) if isinstance(meta_clinica_7d, dict) else 0.0
     gasto_facetech_semana = sum(meta_facetech_7d.values()) if isinstance(meta_facetech_7d, dict) else 0.0
-    clinica_kpis_semana = calc_clinica_day(clinica_semana, procs_semana, gasto_clinica_semana, precio_cita)
+    clinica_kpis_semana = _costos(calc_clinica_day(clinica_semana, procs_semana, gasto_clinica_semana, precio_cita),
+                                  chart_start, today)
     facetech_kpis_semana = calc_facetech_day(facetech_semana, gasto_facetech_semana)
 
     # --- Bot vs Asistente ---
@@ -241,6 +265,7 @@ def build_data() -> dict:
             "meta_asistente": meta_asistente,
             "pancake_bot":    pancake_bot,
             "calendar_bot":   calendar_bot,
+            "costos_cx":      costos_cx,
         },
     }
 
@@ -348,7 +373,7 @@ def build_data() -> dict:
     clave = env_loader.get_optional("FINANZAS_CLAVE")
     if clave:
         try:
-            fz = calc_finanzas(read_finanzas(), clinica_all, daily_meta_clinica, precio_cita, today)
+            fz = calc_finanzas(fin_data or read_finanzas(), clinica_all, daily_meta_clinica, precio_cita, today)
             fz["meta_ok"] = meta_ok
             data["finanzas_enc"] = cifrar(fz, clave)
         except Exception as e:

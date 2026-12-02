@@ -187,3 +187,35 @@ def calc_finanzas(fin: dict, clinica: list, meta_daily: dict, precio_cita: float
         meses.append(f"{a:04d}-{m:02d}")
         a, m = (a + 1, 1) if m == 12 else (a, m + 1)
     return {"meses": [calc_mes(x, fin, clinica, meta_daily, precio_cita, hoy) for x in meses]}
+
+
+def costos_cx_diarios(fin: dict) -> dict:
+    """{'YYYY-MM-DD': costo} de las cirugías, para la Utilidad Bruta de la pestaña Clínica.
+
+    Por cirugía: Costos Salas + tarifas POR CX / POR CX SALA / POR CX LOCAL de
+    GASTOS FIJOS vigentes ese mes + su parte de la comisión de Silvia (la del
+    mes ÷ cirugías del mes). Más la comisión de tarjeta el día de cada pago.
+    Un mes completo suma lo mismo que los costos de cirugía de calc_mes,
+    salvo cuando hay factura real en GASTOS DEL MES (esa solo vive en Finanzas).
+    """
+    out: dict = {}
+    cirugias = [p for p in fin["procedimientos"] if p["valor"] >= CX_MIN]
+    por_mes: dict = {}
+    for p in cirugias:
+        por_mes.setdefault(p["fecha"][:7], []).append(p)
+    for mes, lista in por_mes.items():
+        tarifas = [f for f in fin["fijos"] if f["tipo"] in ("POR CX", "POR CX SALA", "POR CX LOCAL")
+                   and _vigente(f, mes)]
+        silvia = comision_silvia(len(lista)) / len(lista)
+        for p in lista:
+            local = p["tiene_sala"] and p["sala"] == 0
+            costo = p["sala"] + silvia + sum(
+                f["valor"] for f in tarifas
+                if f["tipo"] == "POR CX" or (f["tipo"] == "POR CX LOCAL") == local)
+            out[p["fecha"]] = out.get(p["fecha"], 0) + costo
+    for p in fin["pagos"]:
+        if p["moneda"] == "COP":
+            c = comision_pago(p["valor"], p["forma"])
+            if c:
+                out[p["fecha"]] = out.get(p["fecha"], 0) + c
+    return {k: round(v) for k, v in sorted(out.items())}
