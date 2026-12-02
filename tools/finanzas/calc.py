@@ -3,8 +3,12 @@
 Reglas acordadas con el Dr. Bareño (nov-2026):
   - El mes se mide por cirugías REALIZADAS en el mes (fecha de PROCEDIMIENTOS).
   - Costo de cada cirugía = "Costos Salas" (clínica, anestesiólogo, insumos,
-    instrumentadora). Cirugía en el consultorio = Costos Salas en 0: solo gasta
-    insumos (≈ 500.000 c/u, o el inventario real anotado en GASTOS DEL MES).
+    instrumentadora). Cirugía en el consultorio = Costos Salas en 0.
+  - Costos por paciente, APARTE del costo de sala (Dr., 2026-12-02), en GASTOS
+    FIJOS con Tipo POR CX (todas), POR CX SALA o POR CX LOCAL (consultorio):
+    laboratorio 105.000 solo sala; esterilización 250.000 todas; insumos
+    consultorio 100.000; gastos de sala 300.000. Una factura real en GASTOS DEL
+    MES con el mismo Concepto reemplaza el cálculo.
   - Comisión de Silvia por cirugías realizadas: <15 → 1M, 15–19 → 1,5M,
     20–24 → 2M, 25 o más → 2,5M (tope).
   - Comisión de tarjeta: el banco consigna neto, así que no está en el gasto
@@ -57,6 +61,9 @@ def calc_mes(mes: str, fin: dict, clinica: list, meta_daily: dict,
     procs = [p for p in fin["procedimientos"] if p["fecha"].startswith(mes)]
     cirugias = [p for p in procs if p["valor"] >= CX_MIN]
     locales = [p for p in cirugias if p["tiene_sala"] and p["sala"] == 0]
+    en_sala = [p for p in cirugias if p not in locales]  # sin Costos Salas = se asume sala
+    por_cx = {"POR CX": (cirugias, "cirugía(s)"), "POR CX SALA": (en_sala, "cirugía(s) en sala"),
+              "POR CX LOCAL": (locales, "cirugía(s) en consultorio")}
     sin_sala = [p for p in cirugias if not p["tiene_sala"]]
     if not cirugias:
         pendientes.append("Aún no hay cirugías registradas este mes en PROCEDIMIENTOS: "
@@ -100,15 +107,15 @@ def calc_mes(mes: str, fin: dict, clinica: list, meta_daily: dict,
         if f["tipo"] == "ANUAL":
             item["valor"] = f["valor"] / 12
             item["nota"] = "Pago anual repartido en 12"
-        elif f["tipo"] in ("ESTIMADO", "POR CX LOCAL"):
+        elif f["tipo"] == "ESTIMADO" or f["tipo"] in por_cx:
             if clave in reales:
                 usados.add(clave)
                 item["valor"] = sum(g["valor"] for g in reales[clave])
                 item["nota"] = "Factura real"
-            elif f["tipo"] == "POR CX LOCAL":
-                item["valor"] = f["valor"] * len(locales)
-                item["estimado"] = True
-                item["nota"] = f"{len(locales)} cirugía(s) en consultorio × {int(f['valor']):,}".replace(",", ".")
+            elif f["tipo"] in por_cx:
+                lista, que = por_cx[f["tipo"]]
+                item["valor"] = f["valor"] * len(lista)
+                item["nota"] = f"{len(lista)} {que} × {int(f['valor']):,}".replace(",", ".")
             else:
                 item["estimado"] = True
                 item["nota"] = "Estimado: falta la factura del mes"
