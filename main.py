@@ -13,6 +13,7 @@ from tools.meta.fetch_spend import (
 )
 from tools.pancake.bot_citas import get_bot_daily
 from tools.agenda.citas_bot import get_bot_calendar_daily, pacientes_bot, es_paciente_bot
+from tools.agenda.agenda_mes import get_agenda_meses
 from tools.sheets.read_data import read_clinica, read_procedimientos, read_facetech, get_last_30_days
 from tools.metrics.calculator import calc_clinica_day, calc_facetech_day, build_chart_data, calc_canales
 from tools.finanzas.read_finanzas import read_finanzas
@@ -241,6 +242,8 @@ def build_data() -> dict:
         "today": today,
         "precio_cita": precio_cita,
         "first_date": first_date,
+        # Cirugías y citas de la agenda (mes en curso y siguiente): barra fija arriba.
+        "agenda": get_agenda_meses(),
         "clinica": {
             "hoy":    clinica_kpis_hoy,
             "ayer":   clinica_kpis_ayer,
