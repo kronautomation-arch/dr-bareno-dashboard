@@ -81,9 +81,14 @@ def calc_facetech_day(facetech_rows: list, gasto_meta: float) -> dict:
 def build_chart_data(daily_clinica: list, daily_meta_clinica: dict,
                      daily_facetech: list, daily_meta_facetech: dict,
                      dates: list[str], precio_cita: float,
-                     daily_procs: list = None) -> dict:
-    """Construye datos para la gráfica de 7 días."""
+                     daily_procs: list = None, costos_cx: dict = None) -> dict:
+    """Construye datos para la gráfica de 7 días.
+
+    Gasto de la clínica = Meta + costos de cirugía del día (ver kpisRango en el
+    frontend): con solo Meta la barra no se veía al lado de los ingresos.
+    """
     daily_procs = daily_procs or []
+    costos_cx = costos_cx or {}
     clinica_ingresos = []
     clinica_gasto = []
     facetech_ingresos = []
@@ -93,7 +98,7 @@ def build_chart_data(daily_clinica: list, daily_meta_clinica: dict,
         c_rows = [r for r in daily_clinica if r["fecha"] == d]
         p_procs = sum(r["valor"] for r in daily_procs if r["fecha"] == d)
         clinica_ingresos.append(_ingresos_citas(c_rows, precio_cita) + p_procs)
-        clinica_gasto.append(daily_meta_clinica.get(d, 0))
+        clinica_gasto.append(daily_meta_clinica.get(d, 0) + costos_cx.get(d, 0))
 
         f_rows = [r for r in daily_facetech if r["fecha"] == d]
         f_compras = sum(r["compras"] for r in f_rows)
@@ -152,12 +157,12 @@ def calc_canales(clinica_rows: list, procedimientos_rows: list,
             ing_citas = citas * precio_cita
         vendidos = [p for p in procedimientos_rows if p.get("canal") == canal and p["valor"] > 0]
         ing_procs = sum(p["valor"] for p in vendidos)
+        # Solo cirugías REALIZADAS (PROCEDIMIENTOS, por fecha de cirugía). Las
+        # de pacientes del bot se marcan 'bot' al leer el Sheet, por nombre
+        # contra la agenda. Antes se sumaban también las cirugías del bot
+        # AGENDADAS en el calendario y nov-2026 salía 1 + 15 = 16 cuando se
+        # hicieron 15 (Dr., 2026-12-03). Las agendadas van aparte.
         n_vendidos = len(vendidos)
-        # Cirugías de pacientes del bot vistas en el calendario: la columna
-        # Canal del Sheet no se llena, así que el conteo no puede depender de
-        # ella. El valor sí sale del Sheet (el calendario no lo trae limpio).
-        if canal == "bot" and calendar_bot is not None:
-            n_vendidos = max(n_vendidos, sum(v.get("cirugias", 0) for v in calendar_bot.values()))
         ingresos = ing_citas + ing_procs
         out[canal] = {
             "gasto_meta": gasto,

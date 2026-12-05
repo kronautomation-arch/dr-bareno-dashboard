@@ -17,6 +17,11 @@ Reglas acordadas con el Dr. Bareño (nov-2026):
   - Dólares: tasa del día de pago; no se usan para comisiones (son transferencias).
   - Impuestos: se muestra antes y después. Después = menos ICA (8,4 por mil de
     los ingresos, mensual) y renta del 35% sobre la utilidad.
+  - Correcciones del Dr. 2026-12-03: % de los costos de cirugía sobre el
+    ingreso de cirugías; ingresos de estética del consultorio (pestaña
+    ESTETICA); terapias de 600.000 por paciente de lifting (Tipo POR CX
+    LIFTING); esteticista por día (EVENTUAL → GASTOS DEL MES); y lo facturado
+    oficialmente para impuestos (pestaña FACTURADO), al final de Finanzas.
 """
 import unicodedata
 
@@ -50,6 +55,24 @@ def comision_pago(valor: float, forma: str) -> float:
     return 0.0 if not pct else (valor * pct + fijo) * (1 + IVA)
 
 
+TIPOS_POR_CX = ("POR CX", "POR CX SALA", "POR CX LOCAL", "POR CX LIFTING")
+
+
+_LIFTING = ("liftin", "tercio", "cuello", "deep plane")  # Silvia escribe "tercio medio", "Liftin cuello"…
+
+
+def _es_lifting(p: dict) -> bool:
+    t = _norm(p.get("tipo", ""))
+    return any(k in t for k in _LIFTING)
+
+
+def _aplica(tipo: str, p: dict) -> bool:
+    """¿La tarifa por paciente `tipo` le toca a la cirugía p?"""
+    local = p["tiene_sala"] and p["sala"] == 0
+    return (tipo == "POR CX" or (tipo == "POR CX LOCAL" and local)
+            or (tipo == "POR CX SALA" and not local) or (tipo == "POR CX LIFTING" and _es_lifting(p)))
+
+
 def _vigente(item: dict, mes: str) -> bool:
     return (not item["desde"] or item["desde"] <= mes) and (not item["hasta"] or mes <= item["hasta"])
 
@@ -63,7 +86,8 @@ def calc_mes(mes: str, fin: dict, clinica: list, meta_daily: dict,
     locales = [p for p in cirugias if p["tiene_sala"] and p["sala"] == 0]
     en_sala = [p for p in cirugias if p not in locales]  # sin Costos Salas = se asume sala
     por_cx = {"POR CX": (cirugias, "cirugía(s)"), "POR CX SALA": (en_sala, "cirugía(s) en sala"),
-              "POR CX LOCAL": (locales, "cirugía(s) en consultorio")}
+              "POR CX LOCAL": (locales, "cirugía(s) en consultorio"),
+              "POR CX LIFTING": ([p for p in cirugias if _es_lifting(p)], "cirugía(s) de lifting")}
     sin_sala = [p for p in cirugias if not p["tiene_sala"]]
     if not cirugias:
         pendientes.append("Aún no hay cirugías registradas este mes en PROCEDIMIENTOS: "
@@ -85,6 +109,18 @@ def calc_mes(mes: str, fin: dict, clinica: list, meta_daily: dict,
     ]
     if ing_otros_proc:
         ingresos.append({"concepto": "Otros procedimientos", "valor": ing_otros_proc})
+    est = [e for e in fin.get("estetica", []) if e["fecha"].startswith(mes)]
+    if est:
+        sin_valor = sum(1 for e in est if not e["tiene_valor"])
+        item = {"concepto": f"Estética consultorio ({len(est)})",
+                "valor": sum(e["valor"] for e in est),
+                "nota": "Toxina, ácido hialurónico, láser… (pestaña ESTETICA)"}
+        if sin_valor:
+            item["estimado"] = True
+            item["nota"] = f"{sin_valor} de {len(est)} sin valor en la pestaña ESTETICA"
+            pendientes.append(f"{sin_valor} procedimiento(s) de estética sin valor en la pestaña "
+                              "ESTETICA: el ingreso de estética sale más bajo de lo real.")
+        ingresos.append(item)
     ingresos += ing_fijos
     total_ing = sum(i["valor"] for i in ingresos)
 
@@ -135,11 +171,16 @@ def calc_mes(mes: str, fin: dict, clinica: list, meta_daily: dict,
     if not pagos_mes and cirugias:
         pendientes.append("No hay pagos de este mes en la pestaña PAGOS: falta la comisión de tarjeta.")
 
-    # Gastos del mes que no reemplazan un estimado (fumigación, software…)
-    otros = [{"concepto": g["concepto"], "valor": g["valor"], "nota": g["nota"] or "Gasto del mes"}
-             for clave, lista in reales.items() if clave not in usados for g in lista]
-    if otros:
-        grupos.setdefault("Gastos del mes", []).extend(otros)
+    # Gastos del mes que no reemplazan un estimado (fumigación, software,
+    # esteticista…). Si el concepto está en GASTOS FIJOS como EVENTUAL, va en su
+    # categoría (la esteticista sale en "Estética", no en "Gastos del mes").
+    cat_eventual = {_norm(f["concepto"]): f["categoria"] for f in fin["fijos"] if f["tipo"] == "EVENTUAL"}
+    for clave, lista in reales.items():
+        if clave in usados:
+            continue
+        for g in lista:
+            grupos.setdefault(cat_eventual.get(clave, "Gastos del mes"), []).append(
+                {"concepto": g["concepto"], "valor": g["valor"], "nota": g["nota"] or "Gasto del mes"})
 
     total_var = sum(v["valor"] for v in variables)
     fijos = [{"categoria": c, "items": items, "total": sum(i["valor"] for i in items)}
@@ -160,8 +201,20 @@ def calc_mes(mes: str, fin: dict, clinica: list, meta_daily: dict,
     if any(v.get("estimado") for v in variables) or any(i.get("estimado") for g in fijos for i in g["items"]):
         pendientes.append("Hay valores estimados (marcados con ≈): se reemplazan solos al anotar la factura en GASTOS DEL MES.")
 
+    # Lo oficial (facturado para impuestos) vs lo real del dashboard
+    fac = fin.get("facturado", {}).get(mes)
+    facturado = None
+    if fac:
+        f_ica = fac["valor"] * ICA_POR_MIL / 1000
+        facturado = {"valor": fac["valor"], "nota": fac["nota"],
+                     "diferencia": total_ing - fac["valor"], "ica": f_ica}
+
     a, m = mes.split("-")
     return {
+        "ingresos_cirugias": ing_cx,
+        "pct_costos_cx": total_var / ing_cx if ing_cx else None,
+        "utilidad_cirugias": ing_cx - total_var,
+        "facturado": facturado,
         "mes": mes,
         "label": f"{MESES[int(m) - 1].capitalize()} {a}",
         "en_curso": hoy.startswith(mes),
@@ -204,14 +257,10 @@ def costos_cx_diarios(fin: dict) -> dict:
     for p in cirugias:
         por_mes.setdefault(p["fecha"][:7], []).append(p)
     for mes, lista in por_mes.items():
-        tarifas = [f for f in fin["fijos"] if f["tipo"] in ("POR CX", "POR CX SALA", "POR CX LOCAL")
-                   and _vigente(f, mes)]
+        tarifas = [f for f in fin["fijos"] if f["tipo"] in TIPOS_POR_CX and _vigente(f, mes)]
         silvia = comision_silvia(len(lista)) / len(lista)
         for p in lista:
-            local = p["tiene_sala"] and p["sala"] == 0
-            costo = p["sala"] + silvia + sum(
-                f["valor"] for f in tarifas
-                if f["tipo"] == "POR CX" or (f["tipo"] == "POR CX LOCAL") == local)
+            costo = p["sala"] + silvia + sum(f["valor"] for f in tarifas if _aplica(f["tipo"], p))
             out[p["fecha"]] = out.get(p["fecha"], 0) + costo
     for p in fin["pagos"]:
         if p["moneda"] == "COP":

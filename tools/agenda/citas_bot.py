@@ -63,7 +63,12 @@ def _token() -> str | None:
     return creds.token
 
 
+_CACHE: dict = {}
+
+
 def _eventos(token: str, calendario: str, desde: str) -> list:
+    if (calendario, desde) in _CACHE:
+        return _CACHE[(calendario, desde)]
     items, pagina = [], None
     while True:
         params = {"timeMin": f"{desde}T00:00:00-05:00", "singleEvents": "true",
@@ -78,6 +83,7 @@ def _eventos(token: str, calendario: str, desde: str) -> list:
         items += data.get("items", [])
         pagina = data.get("nextPageToken")
         if not pagina:
+            _CACHE[(calendario, desde)] = items
             return items
 
 
@@ -92,6 +98,59 @@ def clasificar(ev: dict) -> str | None:
     if _NO_PRIMERA.search(titulo):
         return None
     return "cita"
+
+
+_NO_NOMBRE = {"del", "los", "las", "bot", "pago", "cita", "presencial", "primera", "vez",
+              "paga", "efectivo", "llamada", "vic", "consulta", "virtual", "telemedicina"}
+
+
+def _tokens(nombre: str) -> list[str]:
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(nombre)).encode("ascii", "ignore").decode().lower()
+    return [t for t in re.findall(r"[a-z]+", s) if len(t) > 2 and t not in _NO_NOMBRE]
+
+
+def _nombre_evento(titulo: str) -> list[str]:
+    """'(LA VIC)Sandra Garcia BOT- / cx …' → ['sandra', 'garcia']."""
+    titulo = re.sub(r"^\s*\([^)]*\)", "", titulo or "")  # prefijo tipo "(LA VIC)"
+    return _tokens(re.split(r"[\(\-/|]", titulo)[0])
+
+
+def pacientes_bot(date_start: str) -> list[list[str]]:
+    """Nombres (tokens) de los pacientes que llegaron por el bot, según la agenda.
+
+    Sirve para atribuir al bot la cirugía de un paciente cuya primera cita la
+    agendó el bot, aunque en PROCEDIMIENTOS diga 'Asistente' (Dr., 2026-12-03:
+    "en asistente calcula todo el dato de ingresos de cirugía"). Los nombres
+    nunca salen de este proceso: data.json es público.
+    """
+    calendario = env_loader.get_optional("GOOGLE_CALENDAR_ID")
+    try:
+        token = _token()
+        if not token or not calendario:
+            return []
+        eventos = _eventos(token, calendario, date_start)
+    except Exception as e:
+        logger.warning(f"No se pudo leer el calendario (pacientes del bot): {e}")
+        return []
+    out = []
+    for ev in eventos:
+        if ev.get("status") == "cancelled":
+            continue
+        privadas = (ev.get("extendedProperties") or {}).get("private") or {}
+        if privadas.get("origen") == ORIGEN_BOT or _BOT.search(ev.get("summary") or ""):
+            t = _nombre_evento(ev.get("summary") or "")
+            if len(t) >= 2:
+                out.append(t)
+    return out
+
+
+def es_paciente_bot(nombre: str, pacientes: list[list[str]]) -> bool:
+    """Mismo primer nombre y al menos un apellido/segundo nombre en común."""
+    t = _tokens(nombre)
+    if len(t) < 2:
+        return False
+    return any(p[0] == t[0] and set(p[1:]) & set(t[1:]) for p in pacientes)
 
 
 def get_bot_calendar_daily(date_start: str) -> dict:

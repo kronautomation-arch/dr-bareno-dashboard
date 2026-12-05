@@ -12,7 +12,7 @@ from tools.meta.fetch_spend import (
     get_insights_daily, get_channel_daily,
 )
 from tools.pancake.bot_citas import get_bot_daily
-from tools.agenda.citas_bot import get_bot_calendar_daily
+from tools.agenda.citas_bot import get_bot_calendar_daily, pacientes_bot, es_paciente_bot
 from tools.sheets.read_data import read_clinica, read_procedimientos, read_facetech, get_last_30_days
 from tools.metrics.calculator import calc_clinica_day, calc_facetech_day, build_chart_data, calc_canales
 from tools.finanzas.read_finanzas import read_finanzas
@@ -87,7 +87,10 @@ def build_data() -> dict:
     # llamaba a la API 3 veces por tab (hoy / mes / ayer) leyendo lo mismo.
     logger.info("Leyendo Google Sheets...")
     clinica_all = read_clinica()
-    procs_all = read_procedimientos()
+    # Cirugía de un paciente que llegó por el bot = venta del bot (Dr., 3-dic).
+    _pac_bot = pacientes_bot("2026-05-01")
+    _es_bot = (lambda n: es_paciente_bot(n, _pac_bot)) if _pac_bot else None
+    procs_all = read_procedimientos(es_bot=_es_bot)
     facetech_all = read_facetech()
 
     def _on(rows, d):      return [r for r in rows if r["fecha"] == d]
@@ -180,12 +183,13 @@ def build_data() -> dict:
         _between(facetech_todo, chart_start, today), meta_facetech_7d,
         chart_dates, precio_cita,
         daily_procs=_between(procs_todo, chart_start, today),
+        costos_cx=costos_cx,
     )
 
     # --- KPIs ayer ---
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     clinica_ayer = read_clinica(yesterday)
-    procs_ayer = read_procedimientos(yesterday)
+    procs_ayer = read_procedimientos(yesterday, es_bot=_es_bot)
     facetech_ayer = read_facetech(yesterday)
     gasto_clinica_ayer = meta_clinica_7d.get(yesterday, 0.0) if isinstance(meta_clinica_7d, dict) else 0.0
     gasto_facetech_ayer = meta_facetech_7d.get(yesterday, 0.0) if isinstance(meta_facetech_7d, dict) else 0.0
@@ -375,6 +379,13 @@ def build_data() -> dict:
         try:
             fz = calc_finanzas(fin_data or read_finanzas(), clinica_all, daily_meta_clinica, precio_cita, today)
             fz["meta_ok"] = meta_ok
+            # Enlace para escribir lo facturado: va cifrado, no en el JS público.
+            fz["sheet_url"] = f"https://docs.google.com/spreadsheets/d/{env_loader.get('GOOGLE_SHEET_ID')}/edit"
+            try:
+                from tools.sheets.read_data import _get_sheet
+                fz["sheet_url"] += f"#gid={_get_sheet().worksheet('FACTURADO').id}"
+            except Exception:
+                pass
             data["finanzas_enc"] = cifrar(fz, clave)
         except Exception as e:
             logger.error(f"No se pudo calcular Finanzas: {e}")

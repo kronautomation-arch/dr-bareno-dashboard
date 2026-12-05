@@ -142,12 +142,14 @@ def read_clinica(target_date: str = None) -> list[dict]:
         logger.error(f"Error leyendo CLINICA: {e}")
         return []
 
-def read_procedimientos(target_date: str = None) -> list[dict]:
+def read_procedimientos(target_date: str = None, es_bot=None) -> list[dict]:
     """Lee tab PROCEDIMIENTOS. Retorna lista de procedimientos con valor.
 
-    La columna 'Paciente' NO se lee a propósito: dashboard/data.json se publica
-    en GitHub Pages y es legible sin autenticación, así que un nombre de paciente
-    junto a su cirugía sería dato sensible de salud expuesto públicamente.
+    La columna 'Paciente' NO sale de aquí a propósito: dashboard/data.json se
+    publica en GitHub Pages y es legible sin autenticación, así que un nombre de
+    paciente junto a su cirugía sería dato sensible de salud expuesto públicamente.
+    Solo se usa dentro, con `es_bot(paciente) -> bool`, para marcar canal 'bot'
+    las cirugías de pacientes que llegaron por el bot (ver citas_bot.pacientes_bot).
     """
     try:
         sheet = _get_sheet()
@@ -166,11 +168,14 @@ def read_procedimientos(target_date: str = None) -> list[dict]:
             # vacío. Sin este filtro esas ~450 filas entran como procedimientos $0.
             if not tipo and valor == 0:
                 continue
+            canal = _norm_canal(_pick(row, "Canal"))
+            if es_bot and canal != "bot" and es_bot(str(row.get("Paciente", ""))):
+                canal = "bot"
             result.append({
                 "fecha": fecha,
                 "tipo": tipo or "Sin especificar",
                 "valor": valor,
-                "canal": _norm_canal(_pick(row, "Canal")),
+                "canal": canal,
             })
         logger.info(f"PROCEDIMIENTOS: {len(result)} filas leídas")
         return result

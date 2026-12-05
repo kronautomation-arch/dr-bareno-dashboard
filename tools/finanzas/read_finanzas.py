@@ -113,7 +113,27 @@ def read_finanzas() -> dict:
                       "forma": str(r.get("Forma de pago", "")).strip().lower(),
                       "moneda": (str(r.get("Moneda", "")).strip().upper() or "COP")})
 
+    # Estética del consultorio (toxina, AH, láser…): ver setup_estetica.py
+    estetica = []
+    for r in _records(sheet, "ESTETICA"):
+        fecha = _norm_date(str(r.get("Fecha", "")))
+        proc = str(r.get("Procedimiento", "")).strip()
+        if not fecha or not (proc or str(r.get("Paciente", "")).strip()):
+            continue
+        valor, tiene = _valor(r.get("Valor", ""))
+        estetica.append({"fecha": fecha, "valor": valor, "tiene_valor": tiene})
+
+    # Lo facturado oficialmente (para impuestos), por mes
+    facturado = {}
+    for r in _records(sheet, "FACTURADO"):
+        mes = _mes(r.get("Mes", ""))
+        valor, tiene = _valor(r.get("Valor facturado", ""))
+        if mes and tiene:
+            facturado[mes] = {"valor": valor, "nota": str(r.get("Nota", "")).strip()}
+
     logger.info(f"Finanzas: {len(procedimientos)} procedimientos, {len(fijos)} gastos fijos, "
-                f"{len(gastos_mes)} gastos del mes, {len(pagos)} pagos")
+                f"{len(gastos_mes)} gastos del mes, {len(pagos)} pagos, "
+                f"{len(estetica)} estética, {len(facturado)} meses facturados")
     return {"procedimientos": procedimientos, "fijos": fijos,
-            "gastos_mes": gastos_mes, "pagos": pagos}
+            "gastos_mes": gastos_mes, "pagos": pagos,
+            "estetica": estetica, "facturado": facturado}
