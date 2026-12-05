@@ -79,6 +79,10 @@
   .fin-lock{text-align:center;padding:36px 8px}
   .fin-lock .ico{font-size:44px}
   .fin-err{color:var(--r2);font-size:14px;margin-top:10px;min-height:20px}
+  .fin-pctcx{background:var(--glass);border-radius:14px;padding:12px 14px;margin-bottom:8px}
+  .fin-pctcx>div:not(.fin-note){display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:3px 0;font-size:14px;color:var(--txt2)}
+  .fin-pctcx b{font-size:20px;font-weight:800;color:var(--txt);font-variant-numeric:tabular-nums}
+  .fin-a{display:flex;align-items:center;justify-content:center;text-decoration:none;box-sizing:border-box}
   `;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
@@ -197,7 +201,13 @@
       </div>
 
       <details class="fin-card"><summary>Ingresos<span class="v">${pesos(m.total_ingresos)}</span></summary>${filas(m.ingresos)}</details>
-      <details class="fin-card"><summary>Costos de cirugía<span class="v">${pesos(m.total_variables)}</span></summary>${filas(m.variables)}</details>
+      <details class="fin-card"><summary>Costos de cirugía<span class="v">${pesos(m.total_variables)}</span></summary>
+        ${m.pct_costos_cx != null ? `<div class="fin-pctcx">
+          <div><span>De cada $100 de cirugía se van en costos</span><b>${pct(m.pct_costos_cx)}</b></div>
+          <div><span>Queda de las cirugías</span><b class="fin-pos">${pesos(m.utilidad_cirugias)}</b></div>
+          <div class="fin-note">${pesos(m.ingresos_cirugias)} de ingreso en cirugías − ${pesos(m.total_variables)} de costos</div>
+        </div>` : ''}
+        ${filas(m.variables)}</details>
       <details class="fin-card"><summary>Gastos fijos<span class="v">${pesos(m.total_fijos)}</span></summary>
         ${m.fijos.map(g => `<div class="fin-grp">${esc(g.categoria)} · ${pesos(g.total)}</div>${filas(g.items)}`).join('')}</details>
       ${m.cirugias.length ? `<details class="fin-card"><summary>Cirugías del mes<span class="v">${m.cirugias.length}</span></summary>
@@ -205,10 +215,24 @@
           <span class="fin-note">Sala: ${c.sala === null ? '<span class="fin-est">falta</span>' : pesos(c.sala)}</span></div>
           <div class="v">${pesos(c.valor)}</div></div>`).join('')}</details>` : ''}
 
+      <div class="fin-card fin-fac">
+        <h3>🧾 Facturado oficial · ${esc(m.label)}</h3>
+        <div class="fin-sub" style="margin-bottom:6px">Lo que se facturó para impuestos. Lo de arriba es lo real.</div>
+        ${m.facturado ? `
+          <div class="fin-row tot"><div class="c">Facturado oficial${m.facturado.nota ? `<span class="fin-note">${esc(m.facturado.nota)}</span>` : ''}</div><div class="v">${pesos(m.facturado.valor)}</div></div>
+          <div class="fin-row"><div class="c">Ingresos reales (dashboard)</div><div class="v">${pesos(m.total_ingresos)}</div></div>
+          <div class="fin-row"><div class="c">Diferencia real − oficial</div><div class="v">${pesos(m.facturado.diferencia)}</div></div>
+          <div class="fin-row"><div class="c">ICA sobre lo facturado (8,4 por mil)</div><div class="v">${pesos(m.facturado.ica)}</div></div>`
+        : `<div class="fin-row"><div class="c">Todavía no se ha escrito lo facturado de este mes.</div></div>`}
+        ${datos.sheet_url ? `<a class="fin-btn fin-a" href="${esc(datos.sheet_url)}" target="_blank" rel="noopener">${m.facturado ? 'Cambiar' : 'Escribir'} lo facturado</a>` : ''}
+        <div class="fin-note" style="margin-top:8px">Se escribe en la pestaña FACTURADO del Sheet (Mes y Valor facturado). Aparece aquí en la próxima actualización.</div>
+      </div>
+
       <div class="fin-help">
         Se actualiza solo 3 veces al día desde el Google Sheet. Silvia anota cada cirugía con su costo de sala en
         <b>PROCEDIMIENTOS</b>, los pagos de los pacientes en <b>PAGOS</b> y las facturas que llegan tarde en
-        <b>GASTOS DEL MES</b>. Lo que se paga siempre está en <b>GASTOS FIJOS</b>: solo se cambia cuando algo cambie.
+        <b>GASTOS DEL MES</b> (ahí también lo pagado a la esteticista). La estética del consultorio (toxina, ácido
+        hialurónico, láser) va en <b>ESTETICA</b>. Lo que se paga siempre está en <b>GASTOS FIJOS</b>: solo se cambia cuando algo cambie.
         La publicidad de Meta entra automática.
         <br><button class="fin-link" id="fin-salir">Cerrar sesión de Finanzas en este teléfono</button>
       </div>`;

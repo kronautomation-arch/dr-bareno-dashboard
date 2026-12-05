@@ -891,7 +891,7 @@
         <span class="tab-pill-icon">🎤</span> FaceTech
       </button>
       <button class="tab-pill vs-tab" id="tab-canales" onclick="switchTab('canales')">
-        <span class="tab-pill-icon">🤖</span> Bot vs Asistente
+        <span class="tab-pill-icon">🤖</span> Bot vs Silvia
       </button>
       <button style="display:none" class="tab-pill vl-tab" id="tab-viral-lab" onclick="switchTab('viral-lab')">
         <span class="tab-pill-icon">🎬</span> Viral Lab
@@ -1086,7 +1086,7 @@
           </div>
           <div class="chart-leg">
             <div class="leg-row"><div class="leg-dot" style="background:var(--p2)"></div>Ingresos</div>
-            <div class="leg-row"><div class="leg-dot" style="background:var(--r2)"></div>Gasto</div>
+            <div class="leg-row"><div class="leg-dot" style="background:var(--r2)"></div>Gasto (Meta + cirugías)</div>
           </div>
         </div>
         <div class="chart-canvas-wrap"><canvas id="chart-clinica"></canvas></div>
@@ -1404,13 +1404,13 @@
         <div class="vs-crown">Gana</div>
         <div class="vs-name">🤖 Bot</div>
         <div class="vs-amount" id="vs-bot-ing">$0</div>
-        <div class="vs-cap">ingresos · <span id="vs-bot-roas">0x</span> ROAS</div>
+        <div class="vs-cap">ingresos · <span id="vs-bot-roas">0x</span></div>
       </div>
       <div class="vs-side asi" id="vs-side-asi">
         <div class="vs-crown">Gana</div>
-        <div class="vs-name">👩‍💼 Asistente</div>
+        <div class="vs-name">👩‍💼 Silvia</div>
         <div class="vs-amount" id="vs-asi-ing">$0</div>
-        <div class="vs-cap">ingresos · <span id="vs-asi-roas">0x</span> ROAS</div>
+        <div class="vs-cap">ingresos · <span id="vs-asi-roas">0x</span></div>
       </div>
     </div>
 
@@ -1435,7 +1435,7 @@
             </div>
             <div class="chart-leg">
               <div class="leg-row"><div class="leg-dot" style="background:var(--c2)"></div>Bot</div>
-              <div class="leg-row"><div class="leg-dot" style="background:var(--a2)"></div>Asistente</div>
+              <div class="leg-row"><div class="leg-dot" style="background:var(--a2)"></div>Silvia</div>
             </div>
           </div>
           <div class="chart-canvas-wrap"><canvas id="chart-canales"></canvas></div>
@@ -1445,8 +1445,8 @@
 
     <div class="vs-note info" id="vs-control"></div>
     <div style="font-size:10px;color:var(--txt3);line-height:1.5;margin:6px 2px 24px">
-      Bot = campañas de Meta con “ASISTENTE” en el nombre. Asistente = el resto de campañas de la clínica (sin FaceTech).
-      Citas y ventas: lo que se registra en el Sheet por canal.
+      Bot = citas que agendó el asistente virtual (o que llevan "BOT" en la agenda) y campañas de Meta con “ASISTENTE” en el nombre.
+      Silvia = citas que agenda la asistente presencial (Sheet). Cada cirugía cuenta para quien trajo al paciente, el día que se opera.
     </div>
   </div><!-- /canales -->
 
@@ -2110,6 +2110,9 @@ function chartRango(desde, hasta) {
     return rows.reduce((s, r) => s + (r.compras || 0), 0) * ticket;
   };
   const gastoDia = (mapa, f) => (mapa || {})[f]?.spend || 0;
+  // Gasto de la clínica = Meta + costos de cirugía del día. Con solo Meta
+  // (~$150K/día) la barra no se veía al lado de cirugías de $40M (Dr., 3-dic).
+  const gastoClinica = f => gastoDia(dd.meta_clinica, f) + ((dd.costos_cx || {})[f] || 0);
 
   // Más de ~62 días en barras diarias es ilegible en móvil: se agrupa por mes.
   if (dias.length > 62) {
@@ -2118,7 +2121,7 @@ function chartRango(desde, hasta) {
       const k = f.slice(0, 7);
       meses[k] = meses[k] || { ci: 0, cg: 0, fi: 0, fg: 0 };
       meses[k].ci += ingDia(f);
-      meses[k].cg += gastoDia(dd.meta_clinica, f);
+      meses[k].cg += gastoClinica(f);
       meses[k].fi += ftDia(f);
       meses[k].fg += gastoDia(dd.meta_facetech, f);
     });
@@ -2136,7 +2139,7 @@ function chartRango(desde, hasta) {
     agrupado: false,
     labels: dias.map(f => f.slice(5)),
     clinica_ingresos: dias.map(ingDia),
-    clinica_gasto: dias.map(f => gastoDia(dd.meta_clinica, f)),
+    clinica_gasto: dias.map(gastoClinica),
     facetech_ingresos: dias.map(ftDia),
     facetech_gasto: dias.map(f => gastoDia(dd.meta_facetech, f)),
   };
@@ -2175,7 +2178,8 @@ function kpisCanalesRango(desde, hasta) {
     }
     const vend = pRows.filter(p => p.canal === k && p.valor > 0);
     const ingProcs = vend.reduce((s, p) => s + p.valor, 0);
-    const nVend = k === 'bot' ? Math.max(vend.length, sumSerie(dd.calendar_bot, 'cirugias')) : vend.length;
+    // Solo cirugías realizadas; las agendadas del bot van aparte (antes 1 + 15 = 16 en nov).
+    const nVend = vend.length;
     const ing = ingC + ingProcs;
     out[k] = {
       gasto_meta: gasto, conversaciones: convs,
@@ -2206,14 +2210,18 @@ const VS_ROWS = [
   ['gasto_meta',              'Gasto Meta',            'lo invertido en anuncios',  COP,  null],
   ['conversaciones',          'Conversaciones',        'chats iniciados (Meta)',    NUM,  'max'],
   ['costo_por_conversacion',  'Costo / conversación',  'gasto ÷ chats',             COP,  'min'],
-  ['citas',                   'Citas agendadas',       'bot: calendario · asistente: Sheet', NUM,  'max'],
+  ['citas',                   'Citas agendadas',       'bot: calendario · Silvia: Sheet', NUM,  'max'],
   ['tasa_conv_cita',          'Chat → Cita',           '% de chats que agendan',    PCT,  'max'],
   ['costo_por_cita',          'Costo / cita',          'gasto ÷ citas',             COP,  'min'],
-  ['procedimientos_vendidos', 'Procedimientos',        'vendidos',                  NUM,  'max'],
-  ['tasa_cita_venta',         'Cita → Venta',          '% de citas que compran',    PCT,  'max'],
-  ['ingresos',                'Ingresos',              'citas + procedimientos',    COP,  'max'],
-  ['roas',                    'ROAS',                  'ingresos ÷ gasto',          ROAS, 'max'],
+  ['ingresos_citas',          'Ingresos consultas',    'citas × valor consulta',    COP,  'max'],
+  ['procedimientos_vendidos', 'Cirugías realizadas',   'de pacientes que trajo cada uno', NUM,  'max'],
+  ['ingresos_procedimientos', 'Ingresos cirugías',     'cirugías realizadas',       COP,  'max'],
+  ['tasa_cita_venta',         'Cita → Cirugía',        '% de citas que se operan',  PCT,  'max'],
+  ['ingresos',                'Ingresos totales',      'consultas + cirugías',      COP,  'max'],
+  ['roas',                    'ROAS',                  'ingresos ÷ gasto Meta',     ROAS, 'max'],
 ];
+/* Métricas que dependen del gasto en Meta: sin gasto no aplican (antes salía "$0" y "0.00x"). */
+const VS_CON_GASTO = new Set(['costo_por_conversacion', 'costo_por_cita', 'tasa_conv_cita', 'roas', 'conversaciones']);
 
 /* Ganador de una métrica. En "menor es mejor" un 0 es falta de datos, no una victoria. */
 function vsGanador(b, a, mejor) {
@@ -2233,20 +2241,25 @@ function renderCanales(c, desde, hasta) {
     return;
   }
   const b = c.bot, a = c.asistente;
-  set('vs-bot-ing', COP(b.ingresos));  set('vs-bot-roas', ROAS(b.roas));
-  set('vs-asi-ing', COP(a.ingresos));  set('vs-asi-roas', ROAS(a.roas));
+  const capVS = x => `${NUM(x.citas)} citas · ${NUM(x.procedimientos_vendidos)} cirugías` +
+    (x.gasto_meta ? ` · ${ROAS(x.roas)} ROAS` : '');
+  set('vs-bot-ing', COP(b.ingresos));  set('vs-bot-roas', capVS(b));
+  set('vs-asi-ing', COP(a.ingresos));  set('vs-asi-roas', capVS(a));
   const gana = vsGanador(b.ingresos, a.ingresos, 'max');
   document.getElementById('vs-side-bot').classList.toggle('win', gana === 'bot');
   document.getElementById('vs-side-asi').classList.toggle('win', gana === 'asistente');
 
   document.getElementById('vs-table').innerHTML =
-    '<div class="vs-row head"><span>Métrica</span><span class="vs-cell c-bot">🤖 Bot</span><span class="vs-cell c-asi">👩‍💼 Asistente</span></div>' +
+    '<div class="vs-row head"><span>Métrica</span><span class="vs-cell c-bot">🤖 Bot</span><span class="vs-cell c-asi">👩‍💼 Silvia</span></div>' +
     VS_ROWS.map(([k, lbl, ayuda, fmt, mejor]) => {
-      const w = vsGanador(b[k] || 0, a[k] || 0, mejor);
+      const na = x => VS_CON_GASTO.has(k) && !x.gasto_meta;
+      const w = (na(b) || na(a)) ? null : vsGanador(b[k] || 0, a[k] || 0, mejor);
       return `<div class="vs-row"><span class="vs-lbl">${lbl}<small>${ayuda}</small></span>` +
-        `<span class="vs-cell${w === 'bot' ? ' win' : ''}">${fmt(b[k])}</span>` +
-        `<span class="vs-cell${w === 'asistente' ? ' win' : ''}">${fmt(a[k])}</span></div>`;
-    }).join('');
+        `<span class="vs-cell${w === 'bot' ? ' win' : ''}">${na(b) ? '—' : fmt(b[k])}</span>` +
+        `<span class="vs-cell${w === 'asistente' ? ' win' : ''}">${na(a) ? '—' : fmt(a[k])}</span></div>`;
+    }).join('') +
+    (b.cirugias_agendadas ? `<div class="vs-row"><span class="vs-lbl">Cirugías agendadas del bot<small>en la agenda; cuentan como venta el día que se operan</small></span>` +
+      `<span class="vs-cell">${NUM(b.cirugias_agendadas)}</span><span class="vs-cell">—</span></div>` : '');
 
   /* Embudo: todo relativo a las conversaciones de cada canal */
   const paso = (lbl, n, base, cls) =>
@@ -2257,7 +2270,7 @@ function renderCanales(c, desde, hasta) {
     paso('Citas', x.citas, x.conversaciones, cls) +
     paso('Ventas', x.procedimientos_vendidos, x.conversaciones, cls);
   document.getElementById('vs-funnel').innerHTML =
-    embudo('🤖 Bot', b, 'bot', 'var(--c2)') + embudo('👩‍💼 Asistente', a, 'asi', 'var(--a2)');
+    embudo('🤖 Bot', b, 'bot', 'var(--c2)') + embudo('👩‍💼 Silvia', a, 'asi', 'var(--a2)');
 
   /* Avisos: datos incompletos antes que conclusiones falsas */
   const notas = [];
@@ -2304,7 +2317,7 @@ function renderChartCanales(desde, hasta) {
       labels: dias.map(f => f.slice(5)),
       datasets: [
         { label: 'Bot', data: serie('bot'), backgroundColor: '#67e8f955', borderColor: '#67e8f9', borderWidth: 1.5, borderRadius: 6 },
-        { label: 'Asistente', data: serie('asistente'), backgroundColor: '#fbbf2455', borderColor: '#fbbf24', borderWidth: 1.5, borderRadius: 6 },
+        { label: 'Silvia', data: serie('asistente'), backgroundColor: '#fbbf2455', borderColor: '#fbbf24', borderWidth: 1.5, borderRadius: 6 },
       ],
     },
     options: {
@@ -2644,7 +2657,7 @@ setInterval(loadData, 30 * 60 * 1000);
 </script>
 <script src="viral-lab.js?v=20260605b"></script>
 <script src="llamadas.js?v=20261201a"></script>
-<script src="finanzas.js?v=20261201a"></script>
+<script src="finanzas.js?v=20261205a"></script>
 <script>switchTab(currentTab);</script>
 </body>
 </html>
