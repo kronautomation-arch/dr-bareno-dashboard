@@ -449,9 +449,34 @@
     .vl-toast-err { background:rgba(190,18,60,.9); }
     @keyframes toastIn { from { opacity:0; transform:translateX(-50%) translateY(10px); } to { opacity:1; transform:translateX(-50%) translateY(0); } }
 
+    /* ─── BARRA FIJA (agenda + filtros) ─── */
+    .top-fija { position:sticky; top:0; z-index:60; }
+    .ag-bar {
+      display:grid; grid-template-columns:1fr 1fr; gap:8px;
+      padding:8px 16px;
+      background: rgba(8,12,24,.92);
+      backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
+      border-bottom:1px solid var(--border);
+    }
+    .ag-mes {
+      background:var(--glass2); border:1px solid var(--border2);
+      border-radius:var(--rx); padding:7px 10px; min-width:0;
+    }
+    .ag-mes.curso { border-color:rgba(168,85,247,.45); }
+    .ag-tit {
+      font-size:9px; font-weight:800; letter-spacing:.7px; text-transform:uppercase;
+      color:var(--txt2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    }
+    .ag-mes.curso .ag-tit { color:var(--p2); }
+    .ag-nums { display:flex; gap:12px; margin-top:3px; }
+    .ag-n { min-width:0; }
+    .ag-v { font-size:19px; font-weight:800; color:var(--txt); line-height:1.1; font-variant-numeric:tabular-nums; }
+    .ag-l { font-size:10px; font-weight:700; color:var(--txt2); }
+    .ag-sub { font-size:9.5px; color:var(--txt2); opacity:.75; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
     /* ─── FILTER BAR ─── */
     .filter-bar {
-      position:sticky; top:0; z-index:60;
+      position:relative;
       background: rgba(8,12,24,.88);
       backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
       border-bottom:1px solid var(--border);
@@ -903,6 +928,10 @@
   </div>
 </div>
 
+<!-- ═══ BARRA FIJA: agenda del mes + filtros (sticky juntas, en todas las pestañas) ═══ -->
+<div class="top-fija">
+<div class="ag-bar" id="ag-bar" style="display:none"></div>
+
 <!-- ═══ FILTER BAR ═══ -->
 <div class="filter-bar" id="filter-bar">
   <button class="fb-btn active" onclick="switchPeriod('hoy')">Hoy</button>
@@ -924,6 +953,7 @@
   </div>
   <div class="fb-range-err" id="fb-range-err"></div>
   <div class="fb-active" id="fb-active-lbl"></div>
+</div>
 </div>
 
 <!-- ═══ LOADING ═══ -->
@@ -2610,6 +2640,30 @@ function setDate() {
   set('greeting', h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches');
 }
 
+/* ── Agenda fija: cirugías y citas del mes en curso y del siguiente (Google Calendar del Dr.) ── */
+function renderAgenda(meses) {
+  const bar = document.getElementById('ag-bar');
+  if (!bar) return;
+  if (!Array.isArray(meses) || !meses.length) { bar.style.display = 'none'; return; }
+  const dm = f => { const [y, m, d] = f.split('-'); return `${+d}/${+m}`; };
+  bar.innerHTML = meses.map(b => {
+    const cx = b.cirugias || {}, ci = b.citas || {};
+    const sub = b.en_curso
+      ? `Faltan ${cx.por_hacer || 0} cx · ${ci.por_hacer || 0} citas`
+      : (b.proxima_cirugia ? `1ª cirugía: ${dm(b.proxima_cirugia)}` : 'Sin cirugías aún');
+    const det = `${ci.consultas || 0} consultas · ${ci.controles || 0} controles · ${ci.procedimientos || 0} procedimientos`;
+    return `<div class="ag-mes${b.en_curso ? ' curso' : ''}" title="${det}">
+      <div class="ag-tit">${b.label}${b.en_curso ? ' · este mes' : ' · próximo'}</div>
+      <div class="ag-nums">
+        <div class="ag-n"><div class="ag-v">${cx.total || 0}</div><div class="ag-l">Cirugías</div></div>
+        <div class="ag-n"><div class="ag-v">${ci.total || 0}</div><div class="ag-l">Citas</div></div>
+      </div>
+      <div class="ag-sub">${sub}</div>
+    </div>`;
+  }).join('');
+  bar.style.display = '';
+}
+
 /* ── Load data ── */
 async function loadData() {
   try {
@@ -2627,6 +2681,7 @@ async function loadData() {
       warn.style.display = 'none';
     }
     setDate();
+    renderAgenda(DATA.agenda);
     // Un solo camino de render: switchPeriod ya arma KPIs, alcance, gráfica y etiqueta.
     switchPeriod(currentPeriod, currentRange);
     document.getElementById('loading').style.display = 'none';
