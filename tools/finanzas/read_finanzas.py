@@ -39,6 +39,10 @@ def _mes(value: str) -> str:
     s = str(value or "").strip()
     if not s:
         return ""
+    if s.isdigit() and 30000 < int(s) < 80000:   # Sheets convirtió '10/2026' en fecha serial
+        from datetime import date, timedelta
+        d = date(1899, 12, 30) + timedelta(days=int(s))
+        return f"{d.year:04d}-{d.month:02d}"
     if len(s) >= 7 and s[4] == "-":
         return s[:7]
     partes = s.replace("-", "/").split("/")
