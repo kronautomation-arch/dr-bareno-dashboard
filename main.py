@@ -19,6 +19,7 @@ from tools.metrics.calculator import calc_clinica_day, calc_facetech_day, build_
 from tools.finanzas.read_finanzas import read_finanzas
 from tools.finanzas.calc import calc_finanzas, costos_cx_diarios
 from tools.finanzas.cifrado import cifrar
+from tools.finanzas.setup_estetica import sync_estetica
 
 logger = get_logger("main")
 
@@ -150,6 +151,14 @@ def build_data() -> dict:
     # La Utilidad Bruta de Clínica = ingresos − costos de cirugía − Meta
     # (pedido del Dr. 2026-12-02; antes solo restaba Meta). Sin gastos fijos:
     # la utilidad completa está en Finanzas.
+    # Inyectables/estética nuevos de la agenda → ESTETICA sin valor (Silvia pone lo cobrado)
+    try:
+        n = sync_estetica()
+        if n:
+            logger.info(f"ESTETICA: {n} procedimientos nuevos de la agenda (falta el valor)")
+    except Exception as e:
+        logger.warning(f"No se pudo sincronizar ESTETICA con la agenda: {e}")
+
     try:
         fin_data = read_finanzas()
         costos_cx = {k: v for k, v in costos_cx_diarios(fin_data).items() if k <= today}

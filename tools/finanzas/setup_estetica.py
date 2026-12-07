@@ -15,7 +15,7 @@ Uso:  python -m tools.finanzas.setup_estetica            (simulación)
 """
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 from tools.agenda import citas_bot
 from tools.core import env_loader
@@ -52,8 +52,38 @@ def _agenda_estetica(desde: str, hasta: str) -> list[list]:
     return sorted(filas, key=lambda f: f[0][6:] + f[0][3:5] + f[0][:2])
 
 
+def _clave(fecha: str, paciente: str) -> tuple:
+    """(fecha DD/MM/YYYY, primer+segundo token del nombre) para no duplicar filas."""
+    toks = citas_bot._tokens(paciente)
+    return (fecha.strip(), " ".join(toks[:2]))
+
+
+def sync_estetica(desde: str = "2026-11-01", aplicar: bool = True) -> int:
+    """Agrega a ESTETICA los inyectables/estética nuevos de la agenda (hasta hoy),
+    SIN valor: el equipo solo escribe lo cobrado. No toca filas existentes ni
+    re-agrega las que borraron a mano después de 3 días (solo mira los últimos 3).
+    Corre en cada ejecución de main.py. Devuelve cuántas filas agregó."""
+    hoy = date.today().isoformat()
+    sh = open_sheet_rw()
+    ws = sh.worksheet("ESTETICA")
+    filas = ws.get_all_values()
+    ya = {_clave(r[0], r[1]) for r in filas[1:] if len(r) > 1 and r[0].strip()}
+    # Solo días recientes: si alguien borró una fila vieja a propósito, no vuelve.
+    ultimo = max((date.fromisoformat(desde),
+                  *[date(int(r[0][6:10]), int(r[0][3:5]), int(r[0][:2]))
+                    for r in filas[1:] if re.fullmatch(r"\d{2}/\d{2}/\d{4}", r[0].strip())]))
+    inicio = max(date.fromisoformat(desde), ultimo - timedelta(days=3)).isoformat()
+    nuevas = [f for f in _agenda_estetica(inicio, hoy) if _clave(f[0], f[1]) not in ya]
+    if nuevas and aplicar:
+        ws.append_rows(nuevas, value_input_option="RAW")
+    return len(nuevas)
+
+
 def main():
     aplicar = "--aplicar" in sys.argv
+    if "--sync" in sys.argv:
+        print("Filas nuevas en ESTETICA:", sync_estetica(aplicar=aplicar))
+        return
     sh = open_sheet_rw()
     print("MODO:", "APLICAR" if aplicar else "SIMULACIÓN (agrega --aplicar para escribir)")
 
