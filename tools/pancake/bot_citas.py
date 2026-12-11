@@ -41,7 +41,50 @@ def _fecha_local(d: datetime) -> str:
     return d.astimezone(COLOMBIA).date().isoformat()
 
 
+_CACHE: dict = {}
+
+
 def _listar(api_key: str, page_id: str, desde: datetime) -> list:
+    # Una sola lectura por corrida: la usan get_bot_daily y contactos_bot.
+    if (page_id, desde) in _CACHE:
+        return _CACHE[(page_id, desde)]
+    todas = _listar_api(api_key, page_id, desde)
+    _CACHE[(page_id, desde)] = todas
+    return todas
+
+
+def contactos_bot(date_start: str) -> list[tuple[str, set, str]]:
+    """[(nombre normalizado, {celulares}, inserted_at)] de quienes le escribieron al WhatsApp
+    del bot desde date_start. Sirve para que una cita que Silvia anota en la
+    agenda de alguien que el bot ya atendió no le cuente a ella (Dr., 2026-12-11).
+    Nunca sale de este proceso (data.json es público). [] si Pancake falla."""
+    import json
+    import re
+    import unicodedata
+    api_key = env_loader.get_optional("PANCAKE_API_KEY")
+    page_id = env_loader.get_optional("PANCAKE_PAGE_ID")
+    if not api_key or not page_id:
+        return []
+    desde = datetime.fromisoformat(date_start).replace(tzinfo=COLOMBIA)
+    try:
+        convs = _listar(api_key, page_id, desde)
+    except Exception as e:
+        logger.warning(f"No se pudo leer Pancake (contactos): {e}")
+        return []
+    norm = lambda x: unicodedata.normalize("NFKD", str(x)).encode("ascii", "ignore").decode().lower()
+    out = []
+    for v in convs:
+        if (v.get("message_count") or 0) < 3:
+            continue
+        nombres = " ".join([str((v.get("from") or {}).get("name", "")),
+                            *[str(c.get("name", "")) for c in v.get("customers") or []]])
+        crudo = re.sub(r"\D", " ", json.dumps([v.get("from"), v.get("customers"), v.get("recent_phone_numbers")]))
+        tels = {n[-10:] for n in crudo.split() if len(n) >= 10 and n[-10:].startswith("3")}
+        out.append((norm(nombres), tels, str(v.get("inserted_at") or "")))
+    return out
+
+
+def _listar_api(api_key: str, page_id: str, desde: datetime) -> list:
     todas, vistos, cursor = [], set(), None
     for _ in range(MAX_PAGINAS):
         params = {"page_access_token": api_key}

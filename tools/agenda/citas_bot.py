@@ -116,6 +116,44 @@ def _nombre_evento(titulo: str) -> list[str]:
     return _tokens(re.split(r"[\(\-/|]", titulo)[0])
 
 
+_PRIMERA_VEZ = re.compile(r"primera vez|valoraci[oó]n", re.I)
+
+
+def _es_primera_vez_silvia(ev: dict, tipo_evento) -> bool:
+    """Consulta de primera vez puesta por el equipo (no el bot ni YURI).
+    Pide "primera vez"/"valoración" en el título: "Hialuronidasa… se le abonan
+    ($200) consulta" no es una cita nueva (se contaba, 2026-12-11)."""
+    titulo = ev.get("summary") or ""
+    return (tipo_evento(ev) == "consulta" and bool(_PRIMERA_VEZ.search(titulo))
+            and not _NO_PRIMERA.search(titulo) and "LLAMADA" not in titulo.upper())
+
+
+def _paciente_silvia(ev: dict) -> tuple[list[str], str]:
+    """(tokens del nombre, celular de 10 dígitos o '') de un evento del equipo."""
+    desc = re.sub(r"<[^>]+>", " ", ev.get("description") or "")
+    m = re.search(r"Paciente:\s*(.+?)\s+(?:Documento|Fecha|Celular|$)", desc)
+    toks = _tokens(m.group(1)) if m else _nombre_evento(ev.get("summary") or "")
+    tel = re.search(r"Celular:\s*\+?\s*(?:57)?\s*(3\d{9})", desc)
+    return toks, tel.group(1) if tel else ""
+
+
+def _chat_del_bot(toks: list[str], tel: str, creado: str, contactos: list) -> bool:
+    """¿La paciente le escribió al WhatsApp del bot ANTES de que se anotara la cita?
+    Por celular, o por nombre completo: primer nombre + último apellido y, si el
+    evento trae 3 o más palabras, 3 de ellas. Solo nombre+segundo nombre daba
+    falsos ("maria eugenia" = cualquier María Eugenia)."""
+    for nombre, tels, inicio in contactos:
+        if inicio and inicio[:10] > creado[:10]:
+            continue
+        if tel and tel in tels:
+            return True
+        palabras = set(re.findall(r"[a-z]+", nombre))
+        if (len(toks) >= 2 and toks[0] in palabras and toks[-1] in palabras
+                and len(set(toks) & palabras) >= min(3, len(toks))):
+            return True
+    return False
+
+
 def pacientes_bot(date_start: str) -> list[list[str]]:
     """Nombres (tokens) de los pacientes que llegaron por el bot, según la agenda.
 
@@ -172,27 +210,57 @@ def get_bot_calendar_daily(date_start: str) -> dict:
         return {}
 
     from tools.agenda.agenda_mes import tipo_evento
+    from tools.pancake.bot_citas import contactos_bot
 
     daily: dict = {}
+
+    def _dia(f):
+        return daily.setdefault(f, {"citas": 0, "cirugias": 0, "citas_silvia": 0})
+
+    pacientes_del_bot = []
+    candidatas = []
     for ev in eventos:
         if ev.get("status") == "cancelled" or not ev.get("created"):
             continue
         creado = datetime.fromisoformat(ev["created"].replace("Z", "+00:00"))
         fecha = creado.astimezone(COLOMBIA).date().isoformat()
-        if fecha < date_start:
-            continue
         tipo = clasificar(ev)
-        if not tipo:
-            # Citas de Silvia (Dr., 2026-12-11): consultas de primera vez que
-            # ella pone en la agenda, por fecha de creación, igual que las del
-            # bot. Sin cirugías, controles ni las de YURI (LLAMADA).
-            titulo = ev.get("summary") or ""
-            if (tipo_evento(ev) == "consulta" and not _NO_PRIMERA.search(titulo)
-                    and "LLAMADA" not in titulo.upper()):
-                daily.setdefault(fecha, {"citas": 0, "cirugias": 0, "citas_silvia": 0})["citas_silvia"] += 1
+        if tipo:
+            t = _nombre_evento(ev.get("summary") or "")
+            if len(t) >= 2:
+                pacientes_del_bot.append(t)
+            if fecha >= date_start:
+                _dia(fecha)["citas" if tipo == "cita" else "cirugias"] += 1
             continue
-        dia = daily.setdefault(fecha, {"citas": 0, "cirugias": 0, "citas_silvia": 0})
-        dia["citas" if tipo == "cita" else "cirugias"] += 1
+        if _es_primera_vez_silvia(ev, tipo_evento):
+            candidatas.append((ev["created"], fecha, ev))
+
+    # Citas de Silvia (Dr., 2026-12-11): consultas de PRIMERA VEZ que ella pone
+    # en la agenda, por fecha de creación. No le cuentan:
+    #  - la misma paciente dos veces (la "Cita Médica Asignada" que genera la
+    #    clínica al llegar repite la cita que ya estaba);
+    #  - pacientes que el bot ya agendó (ya cuentan para el bot);
+    #  - pacientes que le escribieron al WhatsApp del bot (Pancake): esas son
+    #    del bot aunque Silvia escriba el evento → suman al bot.
+    contactos = contactos_bot(date_start)
+    vistas: list = []
+    movidas = 0
+    for _, fecha, ev in sorted(candidatas, key=lambda x: x[0]):
+        toks, tel = _paciente_silvia(ev)
+        if len(toks) < 2:
+            continue
+        mismo = lambda otro: toks[0] in otro and toks[1] in otro
+        repetida = any(mismo(v) for v in vistas)
+        vistas.append(toks)
+        if repetida or any(mismo(b) for b in pacientes_del_bot) or fecha < date_start:
+            continue
+        if _chat_del_bot(toks, tel, ev["created"], contactos):
+            _dia(fecha)["citas"] += 1
+            movidas += 1
+            continue
+        _dia(fecha)["citas_silvia"] += 1
+    if movidas:
+        logger.info(f"{movidas} cita(s) anotadas por Silvia eran de chats del bot: cuentan para el bot")
 
     logger.info(f"Calendar bot: {sum(d['citas'] for d in daily.values())} citas y "
                 f"{sum(d['cirugias'] for d in daily.values())} cirugías; Silvia "
