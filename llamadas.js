@@ -11,7 +11,9 @@
 
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const getClave = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+  // 2026-12-11: el Dr. pidió quitar la clave (3ª vez); va fija como en finanzas.js.
+  const FIJA = 'bareno-3c6baa';
+  const getClave = () => { try { return localStorage.getItem(KEY) || FIJA; } catch { return FIJA; } };
   const setClave = v => { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} };
 
   /* ── estilos ─────────────────────────────────────────── */
@@ -86,7 +88,11 @@
     const r = await fetch(LL_API + ruta, {
       ...opt, headers: { 'X-Clave': getClave(), ...(opt.body ? { 'Content-Type': 'application/json' } : {}) },
     });
-    if (r.status === 401) { setClave(''); pantallaClave('La clave no es correcta.'); throw new Error('401'); }
+    if (r.status === 401) {
+      // Clave vieja guardada en el teléfono: se borra y se reintenta con la fija, sin pedir nada.
+      if (getClave() !== FIJA) { setClave(''); return api(ruta, opt); }
+      pantallaClave('La clave no es correcta.'); throw new Error('401');
+    }
     let j = null; try { j = await r.json(); } catch {}
     if (!r.ok) { const e = new Error(String(r.status)); e.status = r.status; e.detail = j && j.detail; throw e; }
     return j;

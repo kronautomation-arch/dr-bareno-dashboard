@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
+  <meta name="robots" content="noindex, nofollow" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -470,6 +471,9 @@
     .ag-mes.curso .ag-tit { color:var(--p2); }
     .ag-nums { display:flex; gap:12px; margin-top:3px; }
     .ag-n { min-width:0; }
+    .ag-med .ag-v { font-size:13px; padding-top:5px; color:var(--p2); white-space:nowrap; }
+    .ag-med .ag-v small { font-size:9px; font-weight:700; color:var(--txt2); }
+    .ag-med .ag-l { white-space:nowrap; }
     .ag-v { font-size:19px; font-weight:800; color:var(--txt); line-height:1.1; font-variant-numeric:tabular-nums; }
     .ag-l { font-size:10px; font-weight:700; color:var(--txt2); }
     .ag-sub { font-size:9.5px; color:var(--txt2); opacity:.75; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -1428,19 +1432,19 @@
   <!-- ─── BOT VS ASISTENTE ─── -->
   <div class="page" id="page-canales">
 
-    <div class="sec-lbl">🏆 ¿Quién vende más?</div>
+    <div class="sec-lbl">🏆 ¿Quién agenda más citas?</div>
     <div class="vs-hero">
       <div class="vs-side bot" id="vs-side-bot">
         <div class="vs-crown">Gana</div>
         <div class="vs-name">🤖 Bot</div>
         <div class="vs-amount" id="vs-bot-ing">$0</div>
-        <div class="vs-cap">ingresos · <span id="vs-bot-roas">0x</span></div>
+        <div class="vs-cap"><span id="vs-bot-roas">citas agendadas</span></div>
       </div>
       <div class="vs-side asi" id="vs-side-asi">
         <div class="vs-crown">Gana</div>
         <div class="vs-name">👩‍💼 Silvia</div>
         <div class="vs-amount" id="vs-asi-ing">$0</div>
-        <div class="vs-cap">ingresos · <span id="vs-asi-roas">0x</span></div>
+        <div class="vs-cap"><span id="vs-asi-roas">citas agendadas</span></div>
       </div>
     </div>
 
@@ -1476,7 +1480,7 @@
     <div class="vs-note info" id="vs-control"></div>
     <div style="font-size:10px;color:var(--txt3);line-height:1.5;margin:6px 2px 24px">
       Bot = citas que agendó el asistente virtual (o que llevan "BOT" en la agenda) y campañas de Meta con “ASISTENTE” en el nombre.
-      Silvia = citas que agenda la asistente presencial (Sheet). Cada cirugía cuenta para quien trajo al paciente, el día que se opera.
+      Silvia = consultas de primera vez que ella pone en el calendario (sin cirugías, controles ni las de YURI). Las citas se cuentan el día en que se agendan. Cada cirugía cuenta para quien trajo al paciente, el día que se opera.
     </div>
   </div><!-- /canales -->
 
@@ -2202,8 +2206,8 @@ function kpisCanalesRango(desde, hasta) {
     let citas = cRows.reduce((s, r) => s + (r['citas_' + k] || 0), 0);
     let ingC = ingCitas[k];
     // Citas del bot: del Google Calendar (igual que calc_canales en Python).
-    if (k === 'bot' && dd.calendar_bot && Object.keys(dd.calendar_bot).length) {
-      citas = sumSerie(dd.calendar_bot, 'citas');
+    if (dd.calendar_bot && Object.keys(dd.calendar_bot).length) {
+      citas = sumSerie(dd.calendar_bot, k === 'bot' ? 'citas' : 'citas_silvia');
       ingC = citas * precio;
     }
     const vend = pRows.filter(p => p.canal === k && p.valor > 0);
@@ -2240,7 +2244,7 @@ const VS_ROWS = [
   ['gasto_meta',              'Gasto Meta',            'lo invertido en anuncios',  COP,  null],
   ['conversaciones',          'Conversaciones',        'chats iniciados (Meta)',    NUM,  'max'],
   ['costo_por_conversacion',  'Costo / conversación',  'gasto ÷ chats',             COP,  'min'],
-  ['citas',                   'Citas agendadas',       'bot: calendario · Silvia: Sheet', NUM,  'max'],
+  ['citas',                   'Citas agendadas',       'primera vez, del calendario', NUM,  'max'],
   ['tasa_conv_cita',          'Chat → Cita',           '% de chats que agendan',    PCT,  'max'],
   ['costo_por_cita',          'Costo / cita',          'gasto ÷ citas',             COP,  'min'],
   ['ingresos_citas',          'Ingresos consultas',    'citas × valor consulta',    COP,  'max'],
@@ -2271,11 +2275,10 @@ function renderCanales(c, desde, hasta) {
     return;
   }
   const b = c.bot, a = c.asistente;
-  const capVS = x => `${NUM(x.citas)} citas · ${NUM(x.procedimientos_vendidos)} cirugías` +
-    (x.gasto_meta ? ` · ${ROAS(x.roas)} ROAS` : '');
-  set('vs-bot-ing', COP(b.ingresos));  set('vs-bot-roas', capVS(b));
-  set('vs-asi-ing', COP(a.ingresos));  set('vs-asi-roas', capVS(a));
-  const gana = vsGanador(b.ingresos, a.ingresos, 'max');
+  // Arriba solo CITAS agendadas (Dr., 2026-12-11): ingresos y cirugías van en la tabla.
+  set('vs-bot-ing', NUM(b.citas));  set('vs-bot-roas', 'citas agendadas');
+  set('vs-asi-ing', NUM(a.citas));  set('vs-asi-roas', 'citas agendadas');
+  const gana = vsGanador(b.citas, a.citas, 'max');
   document.getElementById('vs-side-bot').classList.toggle('win', gana === 'bot');
   document.getElementById('vs-side-asi').classList.toggle('win', gana === 'asistente');
 
@@ -2305,8 +2308,8 @@ function renderCanales(c, desde, hasta) {
   /* Avisos: datos incompletos antes que conclusiones falsas */
   const notas = [];
   const sa = c.sin_atribuir || {};
-  if (sa.citas || sa.procedimientos) {
-    notas.push(`<div class="vs-note"><strong>Sin atribuir:</strong> ${NUM(sa.citas)} citas y ${NUM(sa.procedimientos)} procedimientos del periodo no tienen canal en el Sheet. Las del bot ya salen solas del calendario; para la asistente hay que llenar <em>Citas Asistente</em> y la columna <em>Canal</em>.</div>`);
+  if (sa.procedimientos) {
+    notas.push(`<div class="vs-note"><strong>Sin atribuir:</strong> ${NUM(sa.procedimientos)} cirugías del periodo no tienen canal en el Sheet (columna <em>Canal</em>).</div>`);
   }
   if (!b.gasto_meta && !a.gasto_meta) {
     notas.push('<div class="vs-note">No hay gasto de Meta en este periodo para ninguno de los dos canales.</div>');
@@ -2334,8 +2337,8 @@ function renderChartCanales(desde, hasta) {
     dias.push(d.toISOString().split('T')[0]);
   const rows = DATA.daily?.clinica || [];
   const cal = DATA.daily?.calendar_bot;
-  const serie = k => dias.map(f => (k === 'bot' && cal && Object.keys(cal).length)
-    ? ((cal[f] || {}).citas || 0)
+  const serie = k => dias.map(f => (cal && Object.keys(cal).length)
+    ? ((cal[f] || {})[k === 'bot' ? 'citas' : 'citas_silvia'] || 0)
     : rows.filter(r => r.fecha === f).reduce((s, r) => s + (r['citas_' + k] || 0), 0));
   set('vs-chart-sub', `${fmtFecha(desde)} → ${fmtFecha(hasta)}`);
 
@@ -2657,6 +2660,7 @@ function renderAgenda(meses) {
       <div class="ag-nums">
         <div class="ag-n"><div class="ag-v">${cx.total || 0}</div><div class="ag-l">Cirugías</div></div>
         <div class="ag-n"><div class="ag-v">${ci.total || 0}</div><div class="ag-l">Citas</div></div>
+        <div class="ag-n ag-med" title="Pacientes de Medellín (según el evento o la cédula)"><div class="ag-v">${cx.medellin || 0}<small> cx</small> · ${ci.medellin || 0}<small> citas</small></div><div class="ag-l">De Medellín</div></div>
       </div>
       <div class="ag-sub">${sub}</div>
     </div>`;
@@ -2711,7 +2715,7 @@ loadData();
 setInterval(loadData, 30 * 60 * 1000);
 </script>
 <script src="viral-lab.js?v=20260605b"></script>
-<script src="llamadas.js?v=20261201a"></script>
+<script src="llamadas.js?v=20261211a"></script>
 <script src="finanzas.js?v=20261205a"></script>
 <script>switchTab(currentTab);</script>
 </body>
