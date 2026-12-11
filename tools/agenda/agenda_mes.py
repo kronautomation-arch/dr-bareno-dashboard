@@ -51,6 +51,37 @@ def tipo_evento(ev: dict) -> str | None:
     return "procedimiento"
 
 
+# ── ¿El paciente es de Medellín? (pedido del Dr. 2026-12-11) ──
+# 1) Lo que diga el evento manda: "(viene de Medellín)", "CIUDAD Medellín",
+#    Envigado, Itagüí… Si Silvia escribe "CIUDAD <otra>", NO es de Medellín.
+# 2) Si no dice nada, la cédula: dónde se EXPIDIÓ (aproximado, no dónde vive).
+_MEDELLIN = re.compile(r"medell|antioqu|envigado|itag[uü]i|sabaneta|rionegro|\bbello\b|la estrella", re.I)
+_CIUDAD = re.compile(r"ciudad\s*:?\s*([a-záéíóúñ ]{3,20})", re.I)
+_NUMERO = re.compile(r"(?<![\d+])(\d[\d\.]{6,13})(?!\d)")
+_CC_ANTIOQUIA_8 = ("15", "32", "42", "43", "70", "71", "98")
+_CC_ANTIOQUIA_10 = ("1017", "1020", "1035", "1036", "1037", "1038", "1039", "1040",
+                    "1045", "1046", "1128", "1152", "1214", "1216")
+
+
+def es_de_medellin(ev: dict) -> bool:
+    texto = f"{ev.get('summary') or ''} {re.sub(r'<[^>]+>', ' ', ev.get('description') or '')}"
+    ciudad = _CIUDAD.search(texto)
+    if ciudad:
+        return bool(_MEDELLIN.search(ciudad.group(1)))
+    if _MEDELLIN.search(texto):
+        return True
+    for n in (x.replace(".", "") for x in _NUMERO.findall(texto)):
+        if n.endswith("000") or (len(n) == 10 and n[0] == "3"):  # plata o celular
+            continue
+        if len(n) == 8:
+            return n.startswith(_CC_ANTIOQUIA_8)
+        if len(n) == 10:
+            return n.startswith(_CC_ANTIOQUIA_10)
+        if len(n) == 7:
+            return n.startswith("8")
+    return False
+
+
 def _mes_siguiente(y: int, m: int) -> tuple[int, int]:
     return (y + 1, 1) if m == 12 else (y, m + 1)
 
@@ -58,7 +89,7 @@ def _mes_siguiente(y: int, m: int) -> tuple[int, int]:
 def resumir(eventos: list, hoy: date, ahora: datetime) -> list[dict]:
     """Un bloque por mes (en curso y siguiente) con cirugías y citas."""
     meses = [(hoy.year, hoy.month), _mes_siguiente(hoy.year, hoy.month)]
-    vacio = lambda: {"total": 0, "hechas": 0, "por_hacer": 0}
+    vacio = lambda: {"total": 0, "hechas": 0, "por_hacer": 0, "medellin": 0}
     out = {f"{y}-{m:02d}": {
         "mes": f"{y}-{m:02d}", "label": MESES[m - 1], "en_curso": i == 0,
         "cirugias": vacio(), "citas": {**vacio(), "consultas": 0, "controles": 0, "procedimientos": 0},
@@ -76,6 +107,8 @@ def resumir(eventos: list, hoy: date, ahora: datetime) -> list[dict]:
         grupo = bloque["cirugias"] if tipo == "cirugia" else bloque["citas"]
         grupo["total"] += 1
         grupo["hechas" if inicio < ahora else "por_hacer"] += 1
+        if es_de_medellin(ev):
+            grupo["medellin"] += 1
         if tipo == "cirugia":
             dia = inicio.date().isoformat()
             if inicio >= ahora and (not bloque["proxima_cirugia"] or dia < bloque["proxima_cirugia"]):

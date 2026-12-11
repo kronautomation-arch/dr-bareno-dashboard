@@ -20,7 +20,6 @@ from datetime import date, timedelta
 from tools.agenda import citas_bot
 from tools.core import env_loader
 from tools.finanzas.read_finanzas import open_sheet_rw
-from tools.finanzas.setup_sheet import _crear
 
 ESTETICA_HDR = ["Fecha", "Paciente", "Procedimiento", "Valor", "Nota"]
 FACTURADO_HDR = ["Mes", "Valor facturado", "Nota"]
@@ -121,6 +120,9 @@ def main():
     if "--sync" in sys.argv:
         print("Filas nuevas en ESTETICA:", sync_estetica(aplicar=aplicar))
         return
+    # setup_sheet.py no va a git (trae la nómina): solo existe en este PC.
+    # Importarlo arriba tumbó el cron de Railway del 7 al 11-dic.
+    from tools.finanzas.setup_sheet import _crear
     sh = open_sheet_rw()
     print("MODO:", "APLICAR" if aplicar else "SIMULACIÓN (agrega --aplicar para escribir)")
 

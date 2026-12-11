@@ -171,20 +171,30 @@ def get_bot_calendar_daily(date_start: str) -> dict:
         logger.warning(f"No se pudo leer el calendario: {e}")
         return {}
 
+    from tools.agenda.agenda_mes import tipo_evento
+
     daily: dict = {}
     for ev in eventos:
-        if ev.get("status") == "cancelled":
-            continue
-        tipo = clasificar(ev)
-        if not tipo or not ev.get("created"):
+        if ev.get("status") == "cancelled" or not ev.get("created"):
             continue
         creado = datetime.fromisoformat(ev["created"].replace("Z", "+00:00"))
         fecha = creado.astimezone(COLOMBIA).date().isoformat()
         if fecha < date_start:
             continue
-        dia = daily.setdefault(fecha, {"citas": 0, "cirugias": 0})
+        tipo = clasificar(ev)
+        if not tipo:
+            # Citas de Silvia (Dr., 2026-12-11): consultas de primera vez que
+            # ella pone en la agenda, por fecha de creación, igual que las del
+            # bot. Sin cirugías, controles ni las de YURI (LLAMADA).
+            titulo = ev.get("summary") or ""
+            if (tipo_evento(ev) == "consulta" and not _NO_PRIMERA.search(titulo)
+                    and "LLAMADA" not in titulo.upper()):
+                daily.setdefault(fecha, {"citas": 0, "cirugias": 0, "citas_silvia": 0})["citas_silvia"] += 1
+            continue
+        dia = daily.setdefault(fecha, {"citas": 0, "cirugias": 0, "citas_silvia": 0})
         dia["citas" if tipo == "cita" else "cirugias"] += 1
 
     logger.info(f"Calendar bot: {sum(d['citas'] for d in daily.values())} citas y "
-                f"{sum(d['cirugias'] for d in daily.values())} cirugías desde {date_start}")
+                f"{sum(d['cirugias'] for d in daily.values())} cirugías; Silvia "
+                f"{sum(d['citas_silvia'] for d in daily.values())} citas desde {date_start}")
     return dict(sorted(daily.items()))

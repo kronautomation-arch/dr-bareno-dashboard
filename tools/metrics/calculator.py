@@ -152,8 +152,11 @@ def calc_canales(clinica_rows: list, procedimientos_rows: list,
         convs = sum(v["conversaciones"] for v in meta.values())
         citas = sum(r.get(f"citas_{canal}", 0) for r in clinica_rows)
         ing_citas = ingresos_citas[canal]
-        if canal == "bot" and calendar_bot is not None:
-            citas = sum(v["citas"] for v in calendar_bot.values())
+        if calendar_bot is not None:
+            # Las dos del calendario (Silvia desde 2026-12-11: el Sheet no
+            # tenía diciembre y le salían 0 citas y solo cirugías).
+            citas = sum(v.get("citas" if canal == "bot" else "citas_silvia", 0)
+                        for v in calendar_bot.values())
             ing_citas = citas * precio_cita
         vendidos = [p for p in procedimientos_rows if p.get("canal") == canal and p["valor"] > 0]
         ing_procs = sum(p["valor"] for p in vendidos)
